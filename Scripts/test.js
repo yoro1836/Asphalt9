@@ -20,7 +20,7 @@
 // THE SOFTWARE.
 
 const core = require('./core.js');
-requestScreenCapture();
+requestScreenCapture(true);
 sleep(2500);
 
 //let params = [];

@@ -1,0 +1,17 @@
+{
+    "stage": "stage6",
+    "navigation": {
+        "stage1": "nav-se-ultima/ULTIMA_STAGE_1",
+        "stage2": "nav-se-ultima/ULTIMA_STAGE_2",
+        "stage3": "nav-se-ultima/ULTIMA_STAGE_3",
+        "stage4": "nav-se-ultima/ULTIMA_STAGE_4",
+        "stage5": "nav-se-ultima/ULTIMA_STAGE_5",
+        "stage6": "nav-se-ultima/ULTIMA_STAGE_6"
+    },
+    "sign_set": "",
+    "sign_set_click_limiter": 1300,
+    "auto_nitro": null,
+    "auto_drift": null,
+    "forceMode": true,
+    "watchAds": true
+}

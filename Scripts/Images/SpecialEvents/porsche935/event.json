@@ -1,0 +1,11 @@
+{
+    "preset": ["A6"],
+    "stage": "stage6",
+    "navigation": "Shanghai_REACH_FOR_THE_SKY",
+    "sign_set": "",
+    "sign_set_click_limiter": 1300,
+    "auto_nitro": null,
+    "auto_drift": null,
+    "forceMode": true,
+    "watchAds": true
+}

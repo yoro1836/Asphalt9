@@ -156,18 +156,8 @@ module.exports = {
 		watchAds: true,
 		forceMode: true,		
 	}, 
-    porsche935: {
-     	preset: ['A6'],
-		sign_set: '',
-		sign_set_click_limiter: 1300,
-		navigation: navs.Shanghai_REACH_FOR_THE_SKY,
-		stage: "stage6",
-		auto_nitro: null,
-		auto_drift: null,
-		forceMode: true,
-		watchAds: true,
-		//tdOff: true,
-    }, 	
+    // special events (porsche935, ultima, ...) live in Images/SpecialEvents/<name>/event.json,
+    // loaded by core.js - import/export them as zip with "aj se-import" / "aj se-export"
 
 	//=================D=E=F=A=U=L=T======================
     sleep_extender: 0,
@@ -178,7 +168,7 @@ module.exports = {
     avoid_sign_set: "!barrier, !obstacle",
     sign_set_click_limiter: 2500,
     watchAds: true,
-    fixOrientation: true,
+    fixOrientation: false,  // only for the old AutoJs6 (6.3.x) capture bug: landscape frame squeezed into a portrait capture
 
     auto_drift_enable_at_msec: 10000,   	//in ms
     auto_drift_disable_after: null,     //in track %
@@ -192,7 +182,7 @@ module.exports = {
     screen_width: 2340,
     screen_height: 1080,
 
-	back: { x: 120, y: 56, color: '#7e7e80', diff: 1 },
+	back: { x: 131, y: 52, color: '#0b0b10', diff: 30 },
 	a_tokens: { x: 1482, y: 51, color: '#0090ff' },
 	c_tokens: { x: 1847, y: 51, color: '#ffc600' },
 	home: { x: 100, y: 50, color: '#c800ff' },
@@ -252,7 +242,7 @@ module.exports = {
 
 	daily_events_lobby: { x: 2172, y: 292, color: '#1c0b34', diff: 3 },
 	car_lobby_marker1: { x: 264, y: 381, color: '#ffffff' },
-	car_lobby_marker2: { x: 281, y: 640, color: '#ffffff' },
+	car_lobby_marker2: { x: 264, y: 590, color: '#ffffff', diff: 10 },
 	car_lobby_td_on: { x: 1606, y: 935, color: '#ffffff' },
 
     car_star_1: { x: 428, y: 230, color: "#ffef5b", diff: 5 }, 
@@ -280,19 +270,12 @@ module.exports = {
 	race_route_region: [890, 185, 560, 100],
 	race_td_on: { x: 425, y: 200, color: "#c3fb12" }, 
 
-	prc_num_1: [
-	 	{ x: 470, y:143, blank: [4, 5, 6], dirty: [ 0, 1, 2, 3, 7, 8, 9] },
-	 	{ x: 465, y:159, blank: [2, 7], dirty: [ 0, 1, 3, 4, 5, 6, 8, 9] },
-	 	{ x: 461, y:152, blank: [0, 1, 4, 7 ], dirty: [ 2, 3, 5, 6, 8] },
-	 	{ x: 461, y:146, blank: [0, 1, 2, 3, 5, 6, 7, 8, 9], dirty: [ 4] },
-	 	{ x: 459, y:154, blank: [0, 1, 4, 7], dirty: [ 2, 9] },
-	 	{ x: 454, y:166, blank: [1, 4], dirty: [ 0, 2, 3, 5, 6, 7, 8, 9] }, 
-	 	{ x: 451, y:161, blank: [3, 5, 7, 9], dirty: [ 0, 6, 8] }, 
-	 	{ x: 455, y:147, blank: [2, 3, 7], dirty: [ 0, 6, 8, 9] }, 
-	],
-
-	prcLightColor: '#bbbbbb',
-	prcLightThreshold: 70,
-	prcDarkColor: '#000000',
-	prcDarkThreshold: 100
+	// track percent "DIST. NN%": region left of the "%" sign that holds the digits (templates: prc-digits.js)
+	prc_digits: {
+		x: 400, y: 132, w: 66, h: 40,
+		light: 170,        // avg RGB above this = text pixel
+		min_pixels: 15,    // smaller blobs are noise
+		min_score: 0.6,    // minimal Jaccard similarity with a template
+		record_dir: "/sdcard/Download/a9-prc/",  // where prc_record: true saves HUD samples
+	},
 }

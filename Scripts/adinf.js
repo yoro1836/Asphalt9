@@ -1,5 +1,5 @@
 const core = require('./core.js');
-requestScreenCapture();
+requestScreenCapture(true);
 
 toastLog("Start");
 sleep(5000);

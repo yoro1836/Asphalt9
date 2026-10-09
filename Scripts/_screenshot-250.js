@@ -20,7 +20,7 @@
 // THE SOFTWARE.
 
 // Save to storage
-requestScreenCapture();
+requestScreenCapture(true);
 let ind = 0;
 // infinite loop
 while(true) {

@@ -1,6 +1,6 @@
 //const core = require('./core.js');
 //const main = require('./race-framework.js');
-requestScreenCapture();
+requestScreenCapture(true);
 sleep(2500);
 
 
