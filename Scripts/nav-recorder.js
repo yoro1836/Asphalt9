@@ -15,9 +15,11 @@ const core = require('./core.js');
 
 const OUT_DIR = './NavRecords/';
 const END_GRACE_MS = 4000;   // 레이스 화면이 이만큼 안 보이면 종료로 판단
-const MAX_JUMP = 5;          // 한 번에 이보다 크게 뛰는 값은 두 번 연속 읽혀야 인정 (오인식 방지)
+// % 오인식 거르기: race-framework.js 와 같은 규칙 (허용 점프 = 3 + 마지막 변화 후 400ms 마다 1%)
+const PERCENT_MAX_STEP = 3;
+const PERCENT_MIN_MSEC = 400;
 
-requestScreenCapture();
+requestScreenCapture(true); // 가로 고정 (race-framework.js 와 동일)
 sleep(1500);
 files.ensureDir(OUT_DIR);
 
@@ -65,7 +67,7 @@ function recordOneRace() {
 
     let t0 = Date.now();
     let points = [[0, 0]];
-    let prev = 0, pending = null;
+    let prev = 0, lastChange = 0;
     let lastRaceSeen = t0, frames = 0;
     toast('기록 시작');
 
@@ -82,19 +84,12 @@ function recordOneRace() {
         frames++;
 
         let p = core.GetTrackPercentMatrix(img);
-        if (p > prev && p <= 100) {
-            if (p - prev <= MAX_JUMP || (pending && pending.p == p)) {
-                // 큰 점프가 확인된 경우, 처음 본 시각을 사용
-                let at = (pending && pending.p == p) ? pending.t : t;
-                points.push([at, p]);
-                prev = p;
-                pending = null;
-                hudText('REC ' + p + '%  ' + (t / 1000).toFixed(1) + 's');
-            } else {
-                pending = { p: p, t: t };
-            }
-        } else if (pending && p != pending.p) {
-            pending = null;
+        let maxStep = PERCENT_MAX_STEP + Math.floor((t - lastChange) / PERCENT_MIN_MSEC);
+        if (p > prev && p <= 100 && p - prev <= maxStep) {
+            points.push([t, p]);
+            prev = p;
+            lastChange = t;
+            hudText('REC ' + p + '%  ' + (t / 1000).toFixed(1) + 's');
         }
     }
 

@@ -20,9 +20,13 @@
 // THE SOFTWARE.
 
 const profile = require('./profile.js');
+const presets = require('./presets.js');
+const navigations = require('./Navs/navigations.js');
+const prcDigits = require('./prc-digits.js');
 var _core = {};
 
-_core.profile = this.profile;
+loadEventProfiles();
+_core.profile = profile;
 _core.timers = storages.remove('timers');
 _core.timers = storages.create('timers');
 _core.threshold = 0.90;
@@ -142,7 +146,7 @@ _core.SelectSpecialEvent = function(eventName, stage) {
     startTimer(eventName);    
     while(elapsedSeconds(eventName) < 45) {
 
-        let imgfRes = imageFinder(null, './Images/SpecialEvents/'+eventName+'/', stage + ".png", 't60', 0.90);
+        let imgfRes = bestImageFinder('./Images/SpecialEvents/'+eventName+'/' + stage + ".png", 't60', 0.90);
         if (imgfRes.result) {
             //console.log({imgfRes});
             clickPixel(imgfRes.position_center);
@@ -284,8 +288,8 @@ _core.GarageSelectCar = function(currentLeague, preset, direction, forceMode) {
     }
 }
 
-_core.SignClicker = function(signSet, routeRegion) {
-    return signClicker(signSet, routeRegion);
+_core.SignClicker = function(signSet, routeRegion, img) {
+    return signClicker(signSet, routeRegion, img);
 }
 
 _core.PressNitro = function() {
@@ -314,6 +318,14 @@ _core.ParseNavigation = function(nav) {
 
 _core.GetTrackPercentMatrix = function(img) {
     return getTrackPercentMatrix(img);
+}
+
+_core.SavePercentSample = function(img, percent) {
+    let p = profile.prc_digits;
+    files.ensureDir(p.record_dir);
+    let clip = images.clip(img, p.x - 20, p.y - 4, 120, 50);
+    images.save(clip, p.record_dir + Date.now() + "_" + percent + ".png");
+    clip.recycle();
 }
 
 _core.SelectRouteNum = function(pos) {
@@ -573,6 +585,43 @@ function imageFinder(img, folder, fileName, region, threshold)
     finally {
         if (imgad != null)
             imgad.recycle();
+    }
+}
+
+// Like imageFinder, but takes the most similar match instead of the first one above the threshold
+// (findImage happily returns a near-identical neighbour, e.g. the "stage 5" card for "stage 6")
+function bestImageFinder(path, region, threshold)
+{
+    let res = { result: false, position: null, position_center: null, image_name: null };
+    let img = captureScreen();
+    let template = images.read(path);
+    if (!template)
+        return res;
+    try {
+        let r = calcRegion(img, region);
+        let found = images.matchTemplate(img, template, {
+            threshold: threshold,
+            region: [r.x, r.y, r.width, r.height],
+            max: 5
+        });
+        let best = null;
+        found.matches.forEach(function(m) {
+            if (best == null || m.similarity > best.similarity)
+                best = m;
+        });
+        if (best != null) {
+            res.result = true;
+            res.position = best.point;
+            res.position_center = {
+                x: Math.round(best.point.x + template.getWidth() / 2),
+                y: Math.round(best.point.y + template.getHeight() / 2)
+            };
+            res.image_name = path;
+        }
+        return res;
+    }
+    finally {
+        template.recycle();
     }
 }
 
@@ -1042,7 +1091,8 @@ function detectMPTopLeftCorner(mpNum, img)
     return null;
 }
 
-function signClicker(filter, region)
+// img: an already captured screen (the race loop passes its own frame to avoid a second capture)
+function signClicker(filter, region, srcImg)
 {
     let sFilter = filter;
     if (profile.avoid_sign_set)
@@ -1053,10 +1103,15 @@ function signClicker(filter, region)
 
     let folder = './Images/TrafficSigns/';
 
+    // race_route_region is [x, y, w, h], but imageFinder expects {x, y, width, height}; with the array it
+    // silently searched the whole screen (~230ms per sign instead of ~20ms)
+    if (Array.isArray(region))
+        region = { x: region[0], y: region[1], width: region[2], height: region[3] };
+
     let list = sFilter.split(',');
     let len = list.length;
     if (len > 0) {
-        let img = captureScreen();
+        let img = srcImg || captureScreen();
 
         if (!routeSignsPresent(img))
             return false;
@@ -1073,7 +1128,7 @@ function signClicker(filter, region)
                 return true;
             }
         }
-        if (img != null)
+        if (img != null && !srcImg)
             img.recycle();
     }
     return false
@@ -1178,54 +1233,167 @@ function parseNavigation(nav)
     return res;
 }
 
+// Track percent from the race HUD ("DIST. NN%"). The font is italic and proportional, so the digits are
+// not cut at fixed positions: every digit is a separate connected blob of light pixels left of the "%"
+// sign, and each blob (aligned at its bounding box corner) is compared with the templates from prc-digits.js.
+// Returns 0..100, or -1 when it can't be read.
+// Note: runs in the race loop, keep it cheap - Rhino is slow with per-pixel JS code (hence var and row runs).
 function getTrackPercentMatrix(img) {
+    var p = profile.prc_digits;
+    if (prcTemplates == null)
+        prcTemplates = loadPercentTemplates();
 
-    var n1 = ScanNumber(img, profile.prc_num_1, profile.prcDarkColor, profile.prcDarkThreshold, profile.prcLightColor, profile.prcLightThreshold, 0);
-    var shift = -10;
-    switch(n1) {
-        case "0": shift = -23; break;
-
-        case "1": shift = -14; break;
-
-        case "7":
-        case "2":
-        case "3": shift = -21; break;
-
-        case "9":
-        case "8":
-        case "6":        
-        case "4": shift = -24; break;
-        
-        case "5": shift = -22; break;
-
-        default: break;
+    var blobs = findPercentBlobs(img, p);
+    if (blobs.length == 0 || blobs.length > 3)
+        return -1;
+    var value = 0;
+    for (var i = 0; i < blobs.length; i++) {
+        var digit = classifyPercentBlob(blobs[i], p);
+        if (digit < 0)
+            return -1;
+        value = value * 10 + digit;
     }
-    var n10 = ScanNumber(img, profile.prc_num_1, profile.prcDarkColor, profile.prcDarkThreshold, profile.prcLightColor, profile.prcLightThreshold, shift);
-    let num = parseInt((n10 + n1).trim(), 10);
-    if (num)
-        return num;
-    return -1;
+    return value <= 100 ? value : -1;
 }
 
-function ScanNumber(img, sdata, darkColor, darkThreshold, lightColor, lightThreshold, shift) {
-    var nums = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-    for (let i = 0; i < sdata.length; i++) {
-        let item = sdata[i];
+var prcTemplates = null;
 
-        var light = images.detectsColor(img, lightColor, item.x+shift, item.y, lightThreshold);
-        var dark = images.detectsColor(img, darkColor, item.x+shift, item.y, darkThreshold);
+function loadPercentTemplates() {
+    var res = [];
+    Object.keys(prcDigits.digits).forEach(function(digit) {
+        prcDigits.digits[digit].forEach(function(sample) {
+            var rows = [];
+            var lit = 0;
+            for (var y = 0; y < prcDigits.h; y++) {
+                var r = y < sample.length ? rowToBits(sample[y]) : 0;
+                rows.push(r);
+                lit += bitCount(r);
+            }
+            res.push({ digit: parseInt(digit, 10), rows: rows, lit: lit });
+        });
+    });
+    return res;
+}
 
-        if (light)
-            nums = nums.filter((el) => !item.blank.includes(el));
+// "0110..." -> bitmask, bit x = column x
+function rowToBits(row) {
+    var v = 0;
+    for (var x = 0; x < row.length; x++)
+        if (row.charAt(x) == '1')
+            v |= 1 << x;
+    return v;
+}
 
-        if (dark)
-            nums = nums.filter((el) => !item.dirty.includes(el));
+function bitCount(v) {
+    v = v - ((v >>> 1) & 0x55555555);
+    v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+    return (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
+}
 
-        if (nums.Length == 0)
-            return "";
+// Light blobs of the region sorted left to right, as bitmask rows relative to the bounding box corner.
+// Pixels are read with one getPixels call; blobs are built from horizontal runs joined row to row
+// (8-connected) with union-find.
+function findPercentBlobs(img, p) {
+    var w = p.w, h = p.h, light = 3 * p.light;
+    var buf = java.lang.reflect.Array.newInstance(java.lang.Integer.TYPE, w * h);
+    img.getBitmap().getPixels(buf, 0, w, p.x, p.y, w, h);
+
+    var ry = [], rx0 = [], rx1 = [], parent = [];
+    var prevStart = 0, prevEnd = 0;
+    for (var y = 0; y < h; y++) {
+        var rowStart = ry.length;
+        var start = -1, base = y * w;
+        for (var x = 0; x <= w; x++) {
+            var lit = false;
+            if (x < w) {
+                var c = buf[base + x];
+                lit = ((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff) > light;
+            }
+            if (lit && start < 0) {
+                start = x;
+            } else if (!lit && start >= 0) {
+                var id = ry.length;
+                ry.push(y); rx0.push(start); rx1.push(x - 1); parent.push(id);
+                for (var k = prevStart; k < prevEnd; k++)
+                    if (start <= rx1[k] + 1 && x - 1 >= rx0[k] - 1)
+                        unionRuns(parent, id, k);
+                start = -1;
+            }
+        }
+        prevStart = rowStart;
+        prevEnd = ry.length;
     }
 
-    return nums.join(", ");
+    var byRoot = {};
+    var blobs = [];
+    for (var i = 0; i < ry.length; i++) {
+        var root = findRun(parent, i);
+        var b = byRoot[root];
+        if (b == null) {
+            b = byRoot[root] = { x: rx0[i], y: ry[i], runs: [], count: 0 };
+            blobs.push(b);
+        }
+        b.runs.push(i);
+        b.count += rx1[i] - rx0[i] + 1;
+        if (rx0[i] < b.x) b.x = rx0[i];
+        if (ry[i] < b.y) b.y = ry[i];
+    }
+
+    var full = (1 << prcDigits.w) - 1;
+    var res = [];
+    for (var j = 0; j < blobs.length; j++) {
+        var bl = blobs[j];
+        if (bl.count < p.min_pixels)
+            continue;
+        var rows = [];
+        for (var y2 = 0; y2 < prcDigits.h; y2++)
+            rows.push(0);
+        for (var n = 0; n < bl.runs.length; n++) {
+            var r = bl.runs[n];
+            var yy = ry[r] - bl.y, off = rx0[r] - bl.x, len = rx1[r] - rx0[r] + 1;
+            if (yy < prcDigits.h && off < prcDigits.w)
+                rows[yy] |= ((len >= 31 ? full : (1 << len) - 1) << off) & full;
+        }
+        var cnt = 0;
+        for (var y3 = 0; y3 < prcDigits.h; y3++)
+            cnt += bitCount(rows[y3]);
+        res.push({ x: bl.x, rows: rows, lit: cnt });
+    }
+    res.sort(function(a, b) { return a.x - b.x; });
+    return res;
+}
+
+function findRun(parent, i) {
+    while (parent[i] != i) {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    return i;
+}
+
+function unionRuns(parent, a, b) {
+    var ra = findRun(parent, a), rb = findRun(parent, b);
+    if (ra != rb)
+        parent[ra] = rb;
+}
+
+// Best Jaccard similarity over all templates; -1 when nothing is similar enough
+function classifyPercentBlob(blob, p) {
+    var bestScore = 0;
+    var bestDigit = -1;
+    for (var t = 0; t < prcTemplates.length; t++) {
+        var rows = prcTemplates[t].rows;
+        var inter = 0;
+        for (var y = 0; y < prcDigits.h; y++)
+            inter += bitCount(blob.rows[y] & rows[y]);
+        var union = blob.lit + prcTemplates[t].lit - inter;
+        var score = union > 0 ? inter / union : 0;
+        if (score > bestScore) {
+            bestScore = score;
+            bestDigit = prcTemplates[t].digit;
+        }
+    }
+    return bestScore >= p.min_score ? bestDigit : -1;
 }
 
 function selectRouteNum(sPos) {
@@ -1537,6 +1705,69 @@ function switchAppTo(appName) {
             profile.appId = 'com.gameloft.android.HUAW.GloftA9HW.HUAWEI';
             break;
     }
+}
+
+// Special events are folders (shared as zip, see "aj se-import"): Images/SpecialEvents/<name>/ holds the
+// images and event.json, which becomes profile.<name>
+function loadEventProfiles() {
+    let root = './Images/SpecialEvents/';
+    if (!files.isDir(root))
+        return;
+    files.listDir(root).forEach(function(name) {
+        let path = root + name + '/event.json';
+        if (!files.isFile(path))
+            return;
+        try {
+            profile[name] = parseEventProfile(JSON.parse(files.read(path)));
+        } catch (e) {
+            console.error('bad ' + path + ': ' + e);
+        }
+    });
+}
+
+// event.json may refer to presets ("auto_nitro": "PERFECT_NITRO") and navigations by name.
+// "navigation" is one route for every stage (name or command array) or per stage:
+// { "stage5": "BUENOS_AIRES_TO_THE_DOCKS", "stage6": ["5%|flash", ...] }
+function parseEventProfile(cfg) {
+    ['preset', 'auto_nitro', 'auto_drift'].forEach(function(key) {
+        if (typeof cfg[key] === 'string' && presets[cfg[key]] != null)
+            cfg[key] = presets[cfg[key]];
+    });
+    let nav = cfg.navigation;
+    if (nav != null && typeof nav === 'object' && !Array.isArray(nav)) {
+        cfg.stage_navigation = {};
+        Object.keys(nav).forEach(function(stage) {
+            cfg.stage_navigation[stage] = typeof nav[stage] === 'string' ? resolveNavigation(nav[stage]) : nav[stage];
+        });
+        cfg.navigation = cfg.stage_navigation[cfg.stage] || null;
+    } else if (typeof nav === 'string') {
+        cfg.navigation = resolveNavigation(nav);
+    }
+    return cfg;
+}
+
+// Switches an event to another stage ("stage5"), with that stage's route when event.json has per-stage routes
+_core.SetEventStage = function(eventName, stage) {
+    let cfg = profile[eventName];
+    cfg.stage = stage;
+    if (cfg.stage_navigation)
+        cfg.navigation = cfg.stage_navigation[stage] || null;
+}
+
+// navigation name -> route (the one place to change when the navigations get split into modules):
+// "KEY" = Navs/navigations.js, "file/KEY" = Navs/file.js (e.g. "nav-se-ultima/ULTIMA_STAGE_5")
+function resolveNavigation(name) {
+    let route = null;
+    try {
+        let slash = name.indexOf('/');
+        let module = slash < 0 ? navigations : require('./Navs/' + name.substring(0, slash) + '.js');
+        route = module[slash < 0 ? name : name.substring(slash + 1)];
+    } catch (e) {
+        console.error('navigation "' + name + '": ' + e);
+    }
+    if (route == null)
+        console.error('navigation "' + name + '" not found');
+    return route || null;
 }
 
 function fixOrientationBug(pos, width, height) {

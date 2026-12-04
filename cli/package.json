@@ -1,0 +1,12 @@
+{
+  "name": "aj-cli",
+  "version": "0.1.0",
+  "description": "AutoJs6 / AutoX.js remote development CLI (VSCode extension protocol)",
+  "type": "module",
+  "bin": {
+    "aj": "./aj.mjs"
+  },
+  "engines": {
+    "node": ">=22.2"
+  }
+}

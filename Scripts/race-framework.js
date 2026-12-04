@@ -21,7 +21,13 @@
 
 "auto";
 const core = require('./core.js');
-requestScreenCapture();
+// the game is always landscape. Without the argument AutoJs6 picks the orientation of the screen
+// at the moment of the call (portrait when started from the AutoJs6 app)
+requestScreenCapture(true);
+
+// track percent sanity check: allowed jump = PERCENT_MAX_STEP + 1% per PERCENT_MIN_MSEC since the last change
+const PERCENT_MAX_STEP = 3;
+const PERCENT_MIN_MSEC = 400;
 
 var _rfw = {};
 
@@ -107,13 +113,16 @@ _rfw.doDirectRace = function(name) {
 	}
 }
 
+// returns the number of finished races
 _rfw.doSE = function(name, cnt) {
 	let errCnt = 0;
+	let doneCnt = 0;
 	for(let i = 1; i <= cnt; i++) {
 		let deRes = SE(name);
 		files.append("result.txt", formatDate(new Date()) + " SE "+name+' '+ i +" of " + cnt +' '+ deRes +"\n");
 		if (deRes) {
 			errCnt = 0;
+			doneCnt++;
 			toastLog('done ' + name + ' #' + i);
 		} else {
 			errCnt++;
@@ -122,6 +131,7 @@ _rfw.doSE = function(name, cnt) {
 				break;
 		}
 	}
+	return doneCnt;
 }
 
 _rfw.Kill = function() {
@@ -154,6 +164,26 @@ _rfw.SleepX = function(duration) {
 
 _rfw.WaitX = function(duration) {
 	core.WaitX(duration);
+}
+
+// Brings the game to the front (launches it when it isn't) and waits until it shows a screen we know,
+// so scripts can be started from the AutoJs6 app
+_rfw.EnsureGame = function() {
+	if (currentPackage() == core.profile.appId)
+		return true;
+	toastLog("Start game");
+	core.Start();
+	core.StartTimer('ensure_game');
+	while (core.ElapsedSeconds('ensure_game') < 120) {
+		sleep(2000);
+		if (currentPackage() != core.profile.appId)
+			continue;
+		let state = core.A9State(captureScreen());
+		if (state.CurrentStage != "unknow" || state.HasHeader)
+			return true;
+	}
+	toastLog("game didn't start");
+	return false;
 }
 
 _rfw.GainTicket = function()
@@ -594,6 +624,11 @@ function Race(eventName) {
 		let forceMode = eventProfile["forceMode"];
 		let tdOff = eventProfile["tdOff"];
 		let watchingAd = false;
+		// auto nitro/drift run in a thread so the loop keeps reading the track percent while the
+		// buttons are held; only one auto action at a time, as before
+		let autoAction = null;
+		// prc_record: save the percent HUD of every race frame (to build digit templates, see prc-digits.js)
+		let prcRecord = getProperty("prc_record", eventProfile, core.profile);
 		StageCounter("begin");
 
 		//BEFORE RACE
@@ -744,7 +779,12 @@ function Race(eventName) {
             	if (route != null || stop_auto_nitro != null || stop_auto_drift != null) {
 	            	//track percent
 	            	let currPercent = core.GetTrackPercentMatrix(img); //GetTrackPercentOcr | GetTrackPercentHash
-	            	if (currPercent > prevPercent) {
+	            	if (prcRecord)
+	            		core.SavePercentSample(img, currPercent);
+	            	// reject misreads (e.g. 18 -> 78): a jump is accepted only if it fits the time since the last change,
+	            	// otherwise doNavComand would skip every command below the bogus value
+	            	let maxStep = PERCENT_MAX_STEP + Math.floor(core.Elapsed('percent') / PERCENT_MIN_MSEC);
+	            	if (currPercent > prevPercent && currPercent <= 100 && currPercent - prevPercent <= maxStep) {
 	            		core.StartTimer('percent');
 	            		prevPercent = currPercent;
 	            	}            		
@@ -763,32 +803,37 @@ function Race(eventName) {
 
                 if (signSet && signSet.length > 0 && core.Elapsed('route') > sign_set_click_limiter)
                 {
-                    if (core.SignClicker(signSet, routeRegion))
+                    if (core.SignClicker(signSet, routeRegion, img))
                     	core.StartTimer('route')
                 }
 
             	if (has_auto_nitro) {
-                	if (core.Elapsed('auto_nitro') > next_auto_nitro && (stop_auto_nitro == null || (prevPercent < stop_auto_nitro))) {
+                	if (!isBusy(autoAction) && core.Elapsed('auto_nitro') > next_auto_nitro && (stop_auto_nitro == null || (prevPercent < stop_auto_nitro))) {
                 		next_auto_nitro = randomIntFromInterval(auto_nitro_set.rand_min, auto_nitro_set.rand_max);
 						
-						doNitroAction(auto_nitro_set.type); 
-                		
-                		core.StartTimer('auto_nitro');	
+						autoAction = threads.start(function() {
+							doNitroAction(auto_nitro_set.type); 
+							core.StartTimer('auto_nitro');
+						});
                 	}
         		}
 
                 if (has_auto_drift) {
-                	if (core.Elapsed('auto_drift') > next_auto_drift && (stop_auto_drift == null || (prevPercent < stop_auto_drift))) {
+                	if (!isBusy(autoAction) && core.Elapsed('auto_drift') > next_auto_drift && (stop_auto_drift == null || (prevPercent < stop_auto_drift))) {
                 		let drift_dur = randomIntFromInterval(auto_drift_set.drift_min, auto_drift_set.drift_max);
                 		next_auto_drift = randomIntFromInterval(auto_drift_set.rand_min, auto_drift_set.rand_max);
 		                
-		                doDriftAction(auto_drift_set.type, drift_dur);
-
-                		core.StartTimer('auto_drift');	
+		                autoAction = threads.start(function() {
+		                	doDriftAction(auto_drift_set.type, drift_dur);
+		                	core.StartTimer('auto_drift');
+		                });
                 	}
         		}
             }
 		}
+		// don't let a long drift press into the result screens
+		if (isBusy(autoAction))
+			autoAction.join();
 
 		//AFTER RACE
 		done = false;
@@ -1605,6 +1650,10 @@ function getValueFrom(val) {
 	  return val.at(randomIntFromInterval(0, val.length-1));
 	else
 	  return val;
+}
+
+function isBusy(thread) {
+	return thread != null && thread.isAlive();
 }
 
 function doNitroAction(actType) {

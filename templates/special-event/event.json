@@ -1,0 +1,11 @@
+{
+    "stage": "stage1",
+    "navigation": null,
+    "sign_set": "ramp, ramp_left, ramp_right",
+    "sign_set_click_limiter": 1300,
+    "auto_nitro": "PERFECT_NITRO",
+    "auto_nitro_enable_at_msec": 2000,
+    "auto_drift": null,
+    "forceMode": true,
+    "watchAds": true
+}
