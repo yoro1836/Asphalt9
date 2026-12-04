@@ -1558,7 +1558,7 @@ function doNavComand(route, percent, delta) {
 	                    core.PressNitro();
 
 	                    if (item.dur > 0) {
-	                    	for (var i = 0; i < item.dur; i++) {
+	                    	for (let k = 0; k < item.dur; k++) {
 	                    		sleep(100);
 	                    		core.PressNitro();
 	                    	}
@@ -1571,7 +1571,7 @@ function doNavComand(route, percent, delta) {
 	                    core.PressBrake();
 
 	                    if (item.dur > 0) {
-	                    	for (var i = 0; i < item.dur; i++) {
+	                    	for (let k = 0; k < item.dur; k++) {
 	                    		sleep(100);
 	                    		core.PressBrake();
 	                    	}
@@ -1588,7 +1588,7 @@ function doNavComand(route, percent, delta) {
 	                    core.PressNitro();
 	                    
 	                    if (item.dur > 0) {
-	                    	for (var i = 0; i < item.dur; i++) {
+	                    	for (let k = 0; k < item.dur; k++) {
 	                    		sleep(100);
 	                    		core.PressNitro();
 	                    	}

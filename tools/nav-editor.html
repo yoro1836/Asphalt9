@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A9 SE 네비게이션 에디터</title>
+<style>
+  :root {
+    --bg:#15171c; --panel:#1e2128; --panel2:#262a33; --line:#343946; --text:#e6e8ee; --muted:#8b93a7;
+    --accent:#ffd400; --steer:#4aa3ff; --brake:#ff6b5a; --nitro:#3ddc97; --misc:#b38bff; --warn:#ffb020;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--text); -webkit-tap-highlight-color:transparent; }
+  header { display:flex; gap:8px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; color:var(--accent); }
+  button, select, input, textarea { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:6px; }
+  button { padding:6px 10px; cursor:pointer; touch-action:manipulation; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--accent); color:#000; border-color:var(--accent); font-weight:600; }
+  button.danger:hover { border-color:var(--brake); color:var(--brake); }
+  button.holding { background:var(--brake); color:#000; }
+  input, select { padding:4px 6px; }
+  input[type=number] { width:70px; }
+  main { display:grid; grid-template-columns:220px minmax(0,1fr); min-height:calc(100vh - 50px); }
+  aside { background:var(--panel); border-right:1px solid var(--line); padding:12px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:4px 0 8px; }
+  #stageList { display:flex; flex-direction:column; gap:4px; }
+  .stage { padding:8px; border-radius:6px; cursor:pointer; border:1px solid transparent; }
+  .stage:hover { background:var(--panel2); }
+  .stage.active { background:var(--panel2); border-color:var(--accent); }
+  .stage .k { font-weight:600; word-break:break-all; }
+  .stage .t { color:var(--muted); font-size:12px; }
+  .content { padding:12px 16px; min-width:0; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .row label, .lbl { color:var(--muted); font-size:12px; }
+  .hint { color:var(--muted); font-size:12px; }
+
+  /* video + sticky work area */
+  .work { position:sticky; top:0; z-index:10; background:var(--bg); padding-top:4px; }
+  .videoPanel { display:none; grid-template-columns:minmax(0,1.4fr) minmax(260px,1fr); gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .videoPanel.on { display:grid; }
+  video { width:100%; max-height:42vh; background:#000; border-radius:6px; display:block; }
+  .vctl { display:flex; gap:4px; flex-wrap:wrap; align-items:center; margin-top:6px; }
+  .vctl button { padding:4px 8px; min-width:40px; }
+  #vSeek { width:100%; margin-top:6px; accent-color:var(--accent); }
+  .posBox { font:600 22px/1.2 ui-monospace, Consolas, monospace; color:var(--accent); }
+  .posBox small { font-size:12px; color:var(--muted); font-weight:400; }
+  .sync { background:var(--panel2); border-radius:6px; padding:6px 8px; margin:6px 0; font-size:12px; }
+  .sync .ok { color:var(--nitro); } .sync .no { color:var(--warn); }
+  .pads { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin-top:6px; }
+  .pads button { padding:8px 4px; font-size:13px; min-height:40px; }
+  .pads .c-steer, .pads .c-brake, .pads .c-nitro { color:#000; font-weight:600; border:none; }
+
+  /* timeline */
+  .timeline { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px 20px 64px; margin-bottom:10px; user-select:none; touch-action:none; }
+  .lane { position:relative; height:30px; border-bottom:1px dashed var(--line); cursor:crosshair; }
+  .lane:last-of-type { border-bottom:none; }
+  .lane .name { position:absolute; left:-60px; top:7px; font-size:12px; color:var(--muted); width:54px; text-align:right; }
+  .grid { position:absolute; top:0; bottom:0; width:1px; background:var(--line); pointer-events:none; }
+  .scale { position:absolute; left:64px; right:8px; bottom:3px; height:14px; font-size:11px; color:var(--muted); cursor:pointer; }
+  .scale span { position:absolute; transform:translateX(-50%); }
+  .mk { position:absolute; top:4px; width:12px; height:22px; margin-left:-6px; border-radius:3px; cursor:grab; border:2px solid transparent; touch-action:none; }
+  .mk.sel { border-color:#fff; z-index:2; }
+  .mk.off { opacity:.3; }
+  .mk.wide { margin-left:0; opacity:.85; }
+  .mk:hover::after { content:attr(data-tip); position:absolute; bottom:24px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#000; padding:2px 6px; border-radius:4px; font-size:12px; z-index:5; pointer-events:none; }
+  .cursor, .playhead { position:absolute; top:0; bottom:0; width:1px; pointer-events:none; display:none; }
+  .cursor { background:var(--accent); }
+  .playhead { background:#fff; width:2px; z-index:3; }
+  .c-steer { background:var(--steer); } .c-brake { background:var(--brake); } .c-nitro { background:var(--nitro); } .c-misc { background:var(--misc); }
+
+  /* table */
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:12px; color:var(--muted); font-weight:500; padding:4px 6px; border-bottom:1px solid var(--line); }
+  td { padding:3px 6px; border-bottom:1px solid #23262e; vertical-align:middle; }
+  tr.sel td { background:#2c2a1a; }
+  tr.off td { opacity:.45; }
+  tr.dup td:first-child { box-shadow:inset 3px 0 var(--warn); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; }
+  .raw { font-family:ui-monospace, Consolas, monospace; color:var(--muted); font-size:12px; word-break:break-all; }
+  .warns { background:#2b2414; border:1px solid #5a4613; color:var(--warn); border-radius:6px; padding:8px 12px; margin-bottom:10px; font-size:13px; }
+  .warns:empty { display:none; }
+  .quick { display:flex; gap:4px; flex-wrap:wrap; }
+  .quick button { padding:3px 8px; font-size:12px; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(900px, 95vw); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  dialog textarea { width:100%; height:50vh; font-family:ui-monospace, Consolas, monospace; font-size:12px; padding:8px; }
+  .signs { display:inline-flex; gap:2px; vertical-align:middle; }
+  .signs b { width:14px; height:14px; border-radius:2px; background:#444; display:inline-block; }
+  .signs b.on { background:var(--steer); }
+  kbd { background:var(--panel2); border:1px solid var(--line); border-radius:3px; padding:0 4px; font-size:12px; }
+  .desk { }
+  .mob { display:none; }
+
+  /* ---------- mobile ---------- */
+  @media (max-width: 820px) {
+    body { font-size:15px; }
+    header { padding:6px 8px; gap:6px; }
+    header h1 { font-size:14px; width:100%; }
+    header .hint { display:none; }
+    #fileName { flex:1; min-width:120px; }
+    main { display:block; }
+    aside { border-right:none; border-bottom:1px solid var(--line); padding:8px; }
+    aside h2, aside .legend { display:none; }
+    #stageList { flex-direction:row; overflow-x:auto; padding-bottom:4px; }
+    .stage { flex:0 0 auto; padding:6px 10px; background:var(--panel2); }
+    .stage .t { display:none; }
+    .stageBtns { margin:6px 0 0 !important; }
+    .content { padding:8px; }
+    .work { position:static; }
+    .videoPanel { grid-template-columns:1fr; padding:6px; }
+    video { max-height:30vh; }
+    .posBox { font-size:18px; }
+    .pads button { min-height:46px; font-size:14px; }
+    .timeline { padding-left:40px; }
+    .lane { height:34px; }
+    .lane .name { left:-38px; width:34px; font-size:10px; }
+    .scale { left:40px; }
+    .mk { width:16px; margin-left:-8px; height:26px; }
+    .desk { display:none !important; }
+    .mob { display:initial; }
+    button { min-height:36px; }
+    input, select { min-height:34px; font-size:16px; } /* 16px: iOS 확대 방지 */
+    thead { display:none; }
+    table, tbody { display:block; }
+    tr { display:grid; grid-template-columns:auto 1fr 1fr auto; gap:6px; align-items:center; padding:8px 4px; border-bottom:1px solid var(--line); }
+    td { border:none; padding:0; }
+    td.cAct, td.cOpt, td.cRaw { grid-column:1 / -1; }
+    td.cAct select { width:calc(100% - 20px); }
+    td.cPct::before { content:"%"; color:var(--muted); font-size:12px; margin-right:4px; }
+    td.cDelta::before { content:"+ms"; color:var(--muted); font-size:12px; margin-right:4px; }
+    td.cPct input, td.cDelta input { width:calc(100% - 34px); }
+    td.cBtn { grid-column:4; grid-row:1; }
+    tr.footer { display:block; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>A9 SE 네비게이션 에디터</h1>
+  <button id="btnImport">📥 붙여넣기</button>
+  <button id="btnOpen">📂 nav 열기</button><input type="file" id="fileOpen" accept=".js,.txt" hidden>
+  <button id="btnVideo">🎬 영상</button><input type="file" id="videoOpen" accept="video/*" hidden>
+  <button id="btnLog">📈 녹화 로그</button><input type="file" id="logOpen" accept=".json,.txt" hidden>
+  <button id="btnExport" class="primary">📤 내보내기</button>
+  <span class="hint">파일 이름:</span>
+  <input id="fileName" value="nav-se-new.js" style="width:170px">
+  <span class="hint" id="saveState"></span>
+</header>
+<main>
+  <aside>
+    <h2>스테이지</h2>
+    <div id="stageList"></div>
+    <div class="row stageBtns" style="margin-top:8px">
+      <button id="btnAddStage">+ 스테이지</button>
+      <button id="btnDupStage" title="현재 스테이지 복제">복제</button>
+      <button id="btnDelStage" class="danger">삭제</button>
+    </div>
+    <div class="legend hint" style="margin-top:16px">
+      <h2>범례</h2>
+      <div><span class="dot c-steer"></span>경로 (signs/choose/left/right)</div>
+      <div><span class="dot c-brake"></span>브레이크 (drift/360/stop)</div>
+      <div><span class="dot c-nitro"></span>니트로 (flash/nitro)</div>
+      <div><span class="dot c-misc"></span>기타</div>
+      <p>타임라인 빈 곳 클릭 → 명령 추가<br>마커 드래그 → 위치 이동<br>마커/행 클릭 → 영상 그 위치로</p>
+      <h2>단축키</h2>
+      <p><kbd>Space</kbd> 재생/정지<br><kbd>,</kbd> <kbd>.</kbd> 0.1초 이동 · <kbd>J</kbd> <kbd>L</kbd> 1초<br>
+      <kbd>D</kbd> 누르고 있기 = 드리프트<br><kbd>F</kbd> 플래시 · <kbd>B</kbd> 360 · <kbd>S</kbd> 니트로 끊기<br>
+      <kbd>Del</kbd> 선택 삭제 · <kbd>←</kbd><kbd>→</kbd> 1% 이동</p>
+    </div>
+  </aside>
+  <div class="content">
+    <div class="row">
+      <label>변수명</label><input id="stKey" style="width:220px">
+      <label>트랙</label><input id="stTrack" style="width:220px" placeholder="예: Auckland: TOP RUN">
+    </div>
+    <div class="warns" id="warns"></div>
+
+    <div class="work">
+      <div class="videoPanel" id="videoPanel">
+        <div>
+          <video id="vid" playsinline muted preload="auto"></video>
+          <input type="range" id="vSeek" min="0" max="1000" value="0" step="1">
+          <div class="vctl">
+            <button id="vPlay">▶</button>
+            <button data-step="-1000">-1s</button><button data-step="-100">-0.1</button>
+            <button data-step="100">+0.1</button><button data-step="1000">+1s</button>
+            <select id="vRate"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+            <span class="hint" id="vTime">0.00s</span>
+          </div>
+        </div>
+        <div>
+          <div class="posBox" id="posBox">–<br><small>기준점을 맞추세요</small></div>
+          <div class="sync" id="syncBox"></div>
+          <div class="row" style="margin:4px 0">
+            <button id="syncStart" title="지금 영상 프레임 = 레이스 시작 (0%)">⏱ 여기가 시작</button>
+            <button id="syncAnchor" title="지금 화면에 보이는 진행률 % 입력">📍 여기 = ?%</button>
+            <button id="syncClear" class="danger" title="기준점 초기화">↺</button>
+          </div>
+          <div class="pads" id="pads"></div>
+          <div class="hint" style="margin-top:4px">드리프트 계열 버튼은 <b>누르고 있는 동안</b>(영상 시간 기준)이 드리프트 시간이 됩니다.</div>
+        </div>
+      </div>
+
+      <div class="timeline" id="timeline">
+        <div class="lane" data-lane="steer"><span class="name">경로</span></div>
+        <div class="lane" data-lane="brake"><span class="name">브레이크</span></div>
+        <div class="lane" data-lane="nitro"><span class="name">니트로</span></div>
+        <div class="lane" data-lane="misc"><span class="name">기타</span></div>
+        <div class="scale" id="scale" title="클릭 → 영상 그 위치로"></div>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>추가 위치</label>
+      <input type="number" id="addPct" min="0" max="100" value="0">%
+      <input type="number" id="addDelta" min="0" step="50" value="0" title="같은 % 안에서 지연(ms)">ms
+      <div class="quick" id="quick"></div>
+    </div>
+    <table>
+      <thead><tr><th style="width:30px"></th><th>%</th><th>+ms</th><th>동작</th><th>옵션</th><th>결과 문자열</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+
+<dialog id="dlgImport">
+  <h3>불러오기</h3>
+  <p class="hint">nav-se-*.js 파일 전체, 또는 <code>"0%|signs|", "5%|flash", ...</code> 같은 배열 하나를 붙여넣으세요.</p>
+  <textarea id="importText"></textarea>
+  <div class="row" style="margin-top:8px">
+    <button id="doImportReplace" class="primary">전체 교체</button>
+    <button id="doImportAppend">스테이지로 추가</button>
+    <button id="closeImport">취소</button>
+  </div>
+</dialog>
+
+<dialog id="dlgExport">
+  <h3>내보내기</h3>
+  <textarea id="exportText" readonly></textarea>
+  <p class="hint" id="exportHint"></p>
+  <div class="row" style="margin-top:8px">
+    <button id="doCopy" class="primary">📋 복사</button>
+    <button id="doDownload">💾 다운로드</button>
+    <button id="closeExport">닫기</button>
+  </div>
+</dialog>
+
+<!-- core: pure logic (tested by tools/test-nav-editor.js) -->
+<script id="core">
+const ACTIONS = {
+  "signs":               { lane:"steer", label:"표지판 세트", param:"path" },
+  "choose":              { lane:"steer", label:"경로 선택", param:"choose" },
+  "left":                { lane:"steer", label:"왼쪽 스와이프" },
+  "right":               { lane:"steer", label:"오른쪽 스와이프" },
+  "drift":               { lane:"brake", label:"드리프트", param:"dur" },
+  "drift-flash":         { lane:"brake", label:"드리프트→플래시", param:"dur" },
+  "drift-perfect-nitro": { lane:"brake", label:"드리프트→퍼펙트 니트로", param:"dur" },
+  "drift-normal-nitro":  { lane:"brake", label:"드리프트→니트로", param:"dur" },
+  "360":                 { lane:"brake", label:"360 (브레이크 2번)", param:"rep" },
+  "360-flash":           { lane:"brake", label:"360→플래시", param:"rep" },
+  "stop-nitro":          { lane:"brake", label:"니트로 끊기 (브레이크 탭)" },
+  "stop-normal-nitro":   { lane:"brake", label:"끊고 니트로" },
+  "stop-perfect-nitro":  { lane:"brake", label:"끊고 퍼펙트 니트로" },
+  "stop-double-nitro":   { lane:"brake", label:"끊고 더블 니트로" },
+  "flash":               { lane:"nitro", label:"플래시 (니트로 2번)", param:"rep" },
+  "normal-nitro":        { lane:"nitro", label:"니트로" },
+  "perfect-nitro":       { lane:"nitro", label:"퍼펙트 니트로" },
+  "double-nitro":        { lane:"nitro", label:"더블 니트로" },
+  "td-toggle":           { lane:"misc",  label:"TD 토글" },
+  "nitro-management-on": { lane:"misc",  label:"니트로 관리 ON" },
+  "nitro-management-off":{ lane:"misc",  label:"니트로 관리 OFF" },
+};
+
+// "5%100|drift|3300" -> {pct:5, delta:100, type:"drift", args:["3300"], on:true}
+function parseCmd(str, on = true) {
+  const parts = str.split('|');
+  const m = /^\s*(\d+)\s*%\s*(\d*)\s*$/.exec(parts[0] || '');
+  return {
+    pct: m ? parseInt(m[1], 10) : 0,
+    delta: m && m[2] ? parseInt(m[2], 10) : 0,
+    type: (parts[1] || '').trim(),
+    args: parts.slice(2),
+    on,
+  };
+}
+
+function cmdToString(c) {
+  let s = c.pct + '%' + (c.delta ? c.delta : '') + '|' + c.type;
+  const args = c.args.slice();
+  while (args.length && args[args.length - 1] === '' && c.type !== 'signs') args.pop();
+  if (c.type === 'signs') return s + '|' + (args[0] || '');
+  if (args.length) s += '|' + args.join('|');
+  return s;
+}
+
+// Parses a whole nav module file or a bare list of strings.
+function parseNavFile(text) {
+  const stages = [];
+  const lines = text.split(/\r?\n/);
+  let cur = null, lastComment = '';
+  const strRe = /^\s*(\/\/)?\s*"([^"]*)"\s*,?\s*(\/\/.*)?$/;
+  const newStage = () => { cur = { key: 'STAGE_' + (stages.length + 1), track: lastComment, cmds: [] }; stages.push(cur); };
+  for (const line of lines) {
+    const keyM = /^\s*([A-Za-z_$][\w$]*)\s*:\s*\[\s*$/.exec(line);
+    if (keyM) {
+      cur = { key: keyM[1], track: lastComment, cmds: [] };
+      stages.push(cur);
+      lastComment = '';
+      continue;
+    }
+    if (cur && /^\s*\]\s*,?\s*(\}.*)?$/.test(line)) { cur = null; continue; }
+    const sm = strRe.exec(line);
+    if (sm && /^\s*\d+\s*%/.test(sm[2])) {
+      if (!cur) newStage();
+      cur.cmds.push(parseCmd(sm[2], !sm[1]));
+      continue;
+    }
+    // inline arrays: "1%|a", "2%|b" on one line
+    if (/"\s*\d+\s*%[^"]*"/.test(line) && !/^\s*\/\//.test(line)) {
+      if (!cur) newStage();
+      for (const mm of line.matchAll(/"(\s*\d+\s*%[^"]*)"/g)) cur.cmds.push(parseCmd(mm[1]));
+      continue;
+    }
+    const cm = /^\s*\/\/\s*(.*?)\s*$/.exec(line);
+    if (cm && !cur) lastComment = cm[1];
+    else if (line.trim() && !cm) lastComment = '';
+  }
+  return stages;
+}
+
+function serializeNavFile(stages) {
+  const out = ['module.exports = {'];
+  stages.forEach((st, si) => {
+    if (st.track) out.push('    //' + st.track);
+    out.push('    ' + st.key + ': [');
+    st.cmds.forEach((c, i) => {
+      const comma = i < st.cmds.length - 1 ? ',' : '';
+      out.push('        ' + (c.on ? '' : '//') + JSON.stringify(cmdToString(c)) + comma);
+    });
+    out.push('    ]' + (si < stages.length - 1 ? ',' : ''));
+  });
+  out.push('}');
+  return out.join('\n') + '\n';
+}
+
+function sortKey(c) { return c.pct * 100000 + c.delta; }
+
+function validateStage(st) {
+  const w = [];
+  const on = st.cmds.filter(c => c.on);
+  if (!/^[A-Za-z_$][\w$]*$/.test(st.key)) w.push('변수명이 JS 식별자가 아닙니다: ' + st.key);
+  if (!on.length || on[0].type !== 'signs' || on[0].pct !== 0)
+    w.push('첫 명령은 보통 "0%|signs|" 입니다 (표지판 세트 초기화).');
+  on.forEach(c => {
+    const s = cmdToString(c);
+    if (!ACTIONS[c.type]) w.push(`알 수 없는 동작 "${c.type}" — 봇이 무시합니다: ${s}`);
+    if (c.pct < 0 || c.pct > 100) w.push('퍼센트 범위 오류: ' + s);
+    const p = ACTIONS[c.type] && ACTIONS[c.type].param;
+    if (p === 'dur' && !(parseInt(c.args[0], 10) > 0)) w.push('드리프트 시간(ms)이 필요합니다: ' + s);
+    if (p === 'choose') {
+      const v = c.args[0] || '';
+      if (!/^[1-4][2-4]$/.test(v) || +v[0] > +v[1]) w.push('choose 값은 "번호+개수" 형식 (예: 13 = 3개 중 1번째): ' + s);
+    }
+  });
+  const sorted = on.every((c, i) => i === 0 || sortKey(on[i - 1]) <= sortKey(c));
+  if (!sorted) w.push('순서가 % 순이 아닙니다 (봇은 동작하지만 읽기 어렵습니다) — "정렬" 버튼을 누르세요.');
+  return w;
+}
+
+// ---- video time <-> track position ----
+// sync = { offset: ms (video time of race start, used with log),
+//          log: [[raceMs, pct], ...] from nav-recorder.js (pct first seen at raceMs),
+//          anchors: [[videoMs, pct], ...] manual points (used when no log) }
+// Bot semantics: delta = ms elapsed since the current integer % was first seen.
+function makeMapper(sync) {
+  if (!sync) return null;
+  const r10 = x => Math.max(0, Math.round(x / 10) * 10);
+  if (sync.log && sync.log.length >= 2 && sync.offset != null) {
+    const pts = sync.log.slice().sort((a, b) => a[0] - b[0]);
+    return {
+      mode: 'log',
+      toPos(vms) {
+        const t = vms - sync.offset;
+        if (t < 0) return null;
+        let p = pts[0];
+        for (const q of pts) { if (q[0] <= t) p = q; else break; }
+        return { pct: p[1], delta: r10(t - p[0]) };
+      },
+      toVideo(pct, delta) {
+        const q = pts.find(q => q[1] >= pct) || pts[pts.length - 1];
+        return sync.offset + q[0] + (delta || 0);
+      },
+    };
+  }
+  const a = (sync.anchors || []).slice().sort((x, y) => x[0] - y[0]);
+  if (a.length < 2) return null;
+  // piecewise-linear f(ms) -> pct (float), extrapolated at both ends
+  const seg = ms => { let i = 0; while (i < a.length - 2 && ms > a[i + 1][0]) i++; return i; };
+  const f = ms => { const i = seg(ms), [t0, p0] = a[i], [t1, p1] = a[i + 1]; return p0 + (p1 - p0) * (ms - t0) / (t1 - t0); };
+  const finv = pct => {
+    let i = 0; while (i < a.length - 2 && pct > a[i + 1][1]) i++;
+    const [t0, p0] = a[i], [t1, p1] = a[i + 1];
+    return p1 === p0 ? t0 : t0 + (t1 - t0) * (pct - p0) / (p1 - p0);
+  };
+  return {
+    mode: 'anchors',
+    toPos(vms) {
+      const v = f(vms);
+      if (v < 0) return null;
+      const pct = Math.min(100, Math.floor(v + 1e-9));
+      return { pct, delta: r10(vms - finv(pct)) };
+    },
+    toVideo(pct, delta) { return finv(pct) + (delta || 0); },
+  };
+}
+
+// recorder log: {points:[[ms,pct],...]} or bare [[ms,pct],...]
+function parseRecLog(text) {
+  const j = JSON.parse(text);
+  const pts = Array.isArray(j) ? j : j.points;
+  if (!Array.isArray(pts) || pts.length < 2) throw new Error('points 배열이 없습니다');
+  return pts.map(p => [Number(p[0]), Number(p[1])]).filter(p => isFinite(p[0]) && isFinite(p[1]));
+}
+
+if (typeof module !== 'undefined') module.exports = { ACTIONS, parseCmd, cmdToString, parseNavFile, serializeNavFile, validateStage, makeMapper, parseRecLog };
+</script>
+
+<script>
+const LANES = { steer:'c-steer', brake:'c-brake', nitro:'c-nitro', misc:'c-misc' };
+const LANE_NAMES = { steer:'경로', brake:'브레이크', nitro:'니트로', misc:'기타' };
+const STORE = 'a9-nav-editor-v1';
+const $ = s => document.querySelector(s);
+
+let state = load() || {
+  fileName: 'nav-se-new.js',
+  stages: [{ key: 'NEW_STAGE_1', track: '', cmds: [parseCmd('0%|signs|')] }],
+  cur: 0,
+};
+let sel = -1; // selected cmd index in current stage
+
+function load() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
+let saveTimer;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(STORE, JSON.stringify(state)); $('#saveState').textContent = '자동 저장됨 ' + new Date().toLocaleTimeString(); }
+    catch { $('#saveState').textContent = '⚠ 저장 실패 (용량 초과?)'; }
+  }, 300);
+}
+const stage = () => state.stages[state.cur];
+const laneOf = c => (ACTIONS[c.type] || { lane:'misc' }).lane;
+const fmt = c => cmdToString(c);
+const clampPct = v => Math.max(0, Math.min(100, Math.round(v)));
+
+function sortStage() {
+  const st = stage(), selected = st.cmds[sel];
+  st.cmds.sort((a, b) => sortKey(a) - sortKey(b));
+  sel = selected ? st.cmds.indexOf(selected) : -1;
+}
+
+function render() {
+  renderStages(); renderTimeline(); renderRows(); renderWarns(); renderSync();
+  $('#stKey').value = stage().key; $('#stTrack').value = stage().track;
+  $('#fileName').value = state.fileName;
+  save();
+}
+
+function renderStages() {
+  $('#stageList').innerHTML = '';
+  state.stages.forEach((st, i) => {
+    const d = document.createElement('div');
+    d.className = 'stage' + (i === state.cur ? ' active' : '');
+    d.innerHTML = `<div class="k"></div><div class="t"></div>`;
+    d.querySelector('.k').textContent = st.key;
+    d.querySelector('.t').textContent = (st.track || '') + ` · ${st.cmds.length}개` + (st.sync && (st.sync.log || (st.sync.anchors || []).length) ? ' · 🎬' : '');
+    d.onclick = () => { state.cur = i; sel = -1; render(); updateVideoPos(); };
+    $('#stageList').append(d);
+  });
+}
+
+// Visual position only. Uses the sync mapping when available, else assumes ~700ms per %.
+function msPerPct() {
+  const m = mapper();
+  if (m) { const a = m.toVideo(10, 0), b = m.toVideo(90, 0); if (b > a) return (b - a) / 80; }
+  return 700;
+}
+function pctPos(pct, delta) { return Math.min(100, pct + Math.min((delta || 0) / msPerPct(), 0.98)); }
+
+function renderTimeline() {
+  const tl = $('#timeline');
+  tl.querySelectorAll('.mk,.grid,.cursor,.playhead').forEach(e => e.remove());
+  tl.querySelectorAll('.lane').forEach(lane => {
+    for (let p = 0; p <= 100; p += 10) { const g = document.createElement('div'); g.className = 'grid'; g.style.left = p + '%'; lane.append(g); }
+    const cur = document.createElement('div'); cur.className = 'cursor'; lane.append(cur);
+    const ph = document.createElement('div'); ph.className = 'playhead'; lane.append(ph);
+  });
+  const mpp = msPerPct();
+  stage().cmds.forEach((c, i) => {
+    const lane = tl.querySelector(`.lane[data-lane="${laneOf(c)}"]`);
+    const m = document.createElement('div');
+    m.className = `mk ${LANES[laneOf(c)]}` + (i === sel ? ' sel' : '') + (c.on ? '' : ' off');
+    m.style.left = pctPos(c.pct, c.delta) + '%';
+    const dur = (ACTIONS[c.type] || {}).param === 'dur' ? parseInt(c.args[0], 10) : 0;
+    if (dur > 0) { m.classList.add('wide'); m.style.width = `max(12px, ${Math.min(100 - pctPos(c.pct, c.delta), dur / mpp)}%)`; }
+    m.dataset.tip = fmt(c) + ((ACTIONS[c.type] || {}).label ? '  ' + ACTIONS[c.type].label : '');
+    m.addEventListener('pointerdown', e => startDrag(e, i, lane));
+    lane.append(m);
+  });
+  const sc = $('#scale'); sc.innerHTML = '';
+  for (let p = 0; p <= 100; p += 10) { const s = document.createElement('span'); s.style.left = p + '%'; s.textContent = p + '%'; sc.append(s); }
+  updatePlayhead();
+}
+
+function startDrag(e, i, lane) {
+  e.stopPropagation(); e.preventDefault();
+  sel = i; const c = stage().cmds[i];
+  const rect = lane.getBoundingClientRect();
+  const x0 = e.clientX; let moved = false;
+  const mv = ev => {
+    if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+    const p = clampPct((ev.clientX - rect.left) / rect.width * 100);
+    if (p !== c.pct || !moved) { moved = true; c.pct = p; renderTimeline(); renderRows(); }
+  };
+  const up = () => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
+    if (moved) sortStage(); else seekToCmd(c);
+    render();
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  render();
+}
+
+document.querySelectorAll('.lane').forEach(lane => {
+  const pctAt = e => { const r = lane.getBoundingClientRect(); return clampPct((e.clientX - r.left) / r.width * 100); };
+  lane.addEventListener('pointermove', e => { const cur = lane.querySelector('.cursor'); cur.style.display = 'block'; cur.style.left = pctAt(e) + '%'; lane.title = pctAt(e) + '%'; });
+  lane.addEventListener('pointerleave', () => { lane.querySelector('.cursor').style.display = 'none'; });
+  lane.onclick = e => {
+    if (e.target.classList.contains('mk')) return;
+    const def = { steer:'choose', brake:'drift', nitro:'flash', misc:'td-toggle' }[lane.dataset.lane];
+    addCmd(def, pctAt(e), 0);
+  };
+});
+$('#scale').onclick = e => {
+  const r = $('#scale').getBoundingClientRect(), m = mapper();
+  if (m && vid.src) seekVideo(m.toVideo(clampPct((e.clientX - r.left) / r.width * 100), 0));
+};
+
+function defaultArgs(type) {
+  const p = (ACTIONS[type] || {}).param;
+  if (p === 'dur') return ['1500'];
+  if (p === 'choose') return ['12'];
+  if (p === 'path') return [''];
+  return [];
+}
+
+function addCmd(type, pct, delta, args) {
+  const c = { pct, delta, type, args: args || defaultArgs(type), on: true };
+  stage().cmds.push(c); sel = stage().cmds.length - 1; sortStage();
+  $('#addPct').value = pct; render();
+  return c;
+}
+
+const CHOOSE_OPTS = ['12','22','13','23','33','14','24','34','44'];
+function signsHtml(v) {
+  const n = +v[0], cnt = +v[1]; let s = '<span class="signs">';
+  for (let k = 1; k <= cnt; k++) s += `<b class="${k === n ? 'on' : ''}"></b>`;
+  return s + '</span>';
+}
+
+function paramEditor(c, onChange) {
+  const span = document.createElement('span');
+  const p = (ACTIONS[c.type] || {}).param;
+  if (p === 'dur') {
+    span.innerHTML = `<input type="number" min="0" step="100"> ms`;
+    const inp = span.querySelector('input'); inp.value = c.args[0] || '';
+    inp.onchange = () => { c.args[0] = inp.value; onChange(); };
+  } else if (p === 'rep') {
+    span.innerHTML = `추가 탭 <input type="number" min="0" max="20" style="width:55px">`;
+    const inp = span.querySelector('input'); inp.value = c.args[0] || '';
+    inp.title = '기본 2번 누른 뒤 100ms 간격으로 추가로 누를 횟수 (비우면 없음)';
+    inp.onchange = () => { c.args = inp.value && +inp.value > 0 ? [inp.value] : []; onChange(); };
+  } else if (p === 'choose') {
+    const s = document.createElement('select');
+    CHOOSE_OPTS.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = `${v[1]}개 중 ${v[0]}번째 (${v})`; s.append(o); });
+    if (!CHOOSE_OPTS.includes(c.args[0])) { const o = document.createElement('option'); o.value = c.args[0] || ''; o.textContent = c.args[0] || '(없음)'; s.append(o); }
+    s.value = c.args[0] || '';
+    s.onchange = () => { c.args[0] = s.value; onChange(); };
+    span.append(s);
+    const vis = document.createElement('span'); vis.innerHTML = ' ' + (/^[1-4][2-4]$/.test(c.args[0]) ? signsHtml(c.args[0]) : '');
+    span.append(vis);
+  } else if (p === 'path') {
+    span.innerHTML = `<input placeholder="예: bottle (비우면 기본)" style="width:170px">`;
+    const inp = span.querySelector('input'); inp.value = c.args[0] || '';
+    inp.onchange = () => { c.args[0] = inp.value; onChange(); };
+  } else if (c.args.length) {
+    span.innerHTML = `<input style="width:90px" title="봇이 사용하지 않는 추가 인자 (원본 유지)">`;
+    const inp = span.querySelector('input'); inp.value = c.args.join('|');
+    inp.onchange = () => { c.args = inp.value ? inp.value.split('|') : []; onChange(); };
+  }
+  return span;
+}
+
+function renderRows() {
+  const tb = $('#rows'); tb.innerHTML = '';
+  const st = stage();
+  const seen = {};
+  st.cmds.forEach(c => { const k = fmt(c); seen[k] = (seen[k] || 0) + 1; });
+  st.cmds.forEach((c, i) => {
+    const tr = document.createElement('tr');
+    tr.className = (i === sel ? 'sel ' : '') + (c.on ? '' : 'off ') + (seen[fmt(c)] > 1 ? 'dup' : '');
+    if (seen[fmt(c)] > 1) tr.title = '같은 줄이 중복되어 있습니다 (의도한 연타일 수 있음)';
+    tr.onclick = e => {
+      if (e.target.matches('input,select,button')) return;
+      if (sel !== i) { sel = i; renderTimeline(); tb.querySelectorAll('tr').forEach((r, j) => r.classList.toggle('sel', j === i)); }
+      seekToCmd(c);
+    };
+
+    const td = cls => { const d = document.createElement('td'); if (cls) d.className = cls; tr.append(d); return d; };
+    const onChange = () => render();
+
+    const t0 = td('cOn'); t0.innerHTML = `<input type="checkbox" title="체크 해제 = 주석 처리(//)">`;
+    t0.firstChild.checked = c.on; t0.firstChild.onchange = e => { c.on = e.target.checked; onChange(); };
+
+    const t1 = td('cPct'); const pi = document.createElement('input'); pi.type = 'number'; pi.min = 0; pi.max = 100; pi.value = c.pct; pi.inputMode = 'numeric';
+    pi.onchange = () => { c.pct = clampPct(parseInt(pi.value, 10) || 0); sel = i; sortStage(); onChange(); }; t1.append(pi);
+
+    const t2 = td('cDelta'); const di = document.createElement('input'); di.type = 'number'; di.min = 0; di.step = 50; di.value = c.delta || ''; di.inputMode = 'numeric';
+    di.placeholder = '0'; di.onchange = () => { c.delta = Math.max(0, parseInt(di.value, 10) || 0); sel = i; sortStage(); onChange(); }; t2.append(di);
+
+    const t3 = td('cAct'); const ts = document.createElement('select');
+    let grp = null;
+    Object.entries(ACTIONS).forEach(([k, a]) => {
+      if (!grp || grp.dataset.lane !== a.lane) { grp = document.createElement('optgroup'); grp.dataset.lane = a.lane; grp.label = LANE_NAMES[a.lane]; ts.append(grp); }
+      const o = document.createElement('option'); o.value = k; o.textContent = `${k} — ${a.label}`; grp.append(o);
+    });
+    if (!ACTIONS[c.type]) { const o = document.createElement('option'); o.value = c.type; o.textContent = c.type + ' (알 수 없음)'; ts.prepend(o); }
+    ts.value = c.type;
+    ts.onchange = () => {
+      const oldP = (ACTIONS[c.type] || {}).param, newP = (ACTIONS[ts.value] || {}).param;
+      c.type = ts.value; if (oldP !== newP) c.args = defaultArgs(c.type); onChange();
+    };
+    const dot = document.createElement('span'); dot.className = 'dot ' + LANES[laneOf(c)];
+    t3.append(dot, ts);
+
+    td('cOpt').append(paramEditor(c, onChange));
+    const t5 = td('cRaw raw'); t5.textContent = (c.on ? '' : '//') + JSON.stringify(fmt(c));
+
+    const t6 = td('cBtn'); t6.style.whiteSpace = 'nowrap';
+    const cp = document.createElement('button'); cp.textContent = '⧉'; cp.title = '복제';
+    cp.onclick = e => { e.stopPropagation(); st.cmds.splice(i + 1, 0, JSON.parse(JSON.stringify(c))); sel = i + 1; render(); };
+    const rm = document.createElement('button'); rm.textContent = '✕'; rm.className = 'danger'; rm.title = '삭제';
+    rm.onclick = e => { e.stopPropagation(); st.cmds.splice(i, 1); sel = -1; render(); };
+    t6.append(cp, ' ', rm);
+    tb.append(tr);
+  });
+  const tr = document.createElement('tr'); tr.className = 'footer';
+  tr.innerHTML = `<td colspan="7"><button id="btnSort">↕ % 순서로 정렬</button></td>`;
+  tb.append(tr);
+  $('#btnSort').onclick = () => { sortStage(); render(); };
+}
+
+function renderWarns() {
+  const w = validateStage(stage());
+  const keys = state.stages.map(s => s.key);
+  if (keys.filter(k => k === stage().key).length > 1) w.push('같은 변수명의 스테이지가 여러 개 있습니다: ' + stage().key);
+  $('#warns').innerHTML = w.map(x => '⚠ ' + x.replace(/</g, '&lt;')).join('<br>');
+}
+
+// quick add buttons (use video position when synced, else the inputs)
+[['signs','표지판'],['choose','경로선택'],['left','←'],['right','→'],['drift','드리프트'],['drift-flash','드리프트+플래시'],['360','360'],['360-flash','360+플래시'],
+ ['stop-nitro','니트로끊기'],['stop-perfect-nitro','끊고퍼펙트'],['flash','플래시'],['perfect-nitro','퍼펙트']].forEach(([t, l]) => {
+  const b = document.createElement('button'); b.textContent = l; b.title = t;
+  b.onclick = () => addCmd(t, clampPct(+$('#addPct').value || 0), Math.max(0, +$('#addDelta').value || 0));
+  $('#quick').append(b);
+});
+
+$('#stKey').onchange = e => { stage().key = e.target.value.trim(); render(); };
+$('#stTrack').onchange = e => { stage().track = e.target.value.trim(); render(); };
+$('#fileName').onchange = e => { state.fileName = e.target.value.trim() || 'nav-se-new.js'; save(); };
+
+function uniqueKey(base) { let k = base, n = 2; while (state.stages.some(s => s.key === k)) k = base + '_' + n++; return k; }
+$('#btnAddStage').onclick = () => {
+  const prev = state.stages[state.stages.length - 1].key.match(/^(.*_STAGE_)(\d+)$/);
+  const key = uniqueKey(prev ? prev[1] + (+prev[2] + 1) : 'NEW_STAGE_' + (state.stages.length + 1));
+  state.stages.push({ key, track: '', cmds: [parseCmd('0%|signs|')] }); state.cur = state.stages.length - 1; sel = -1; render();
+};
+$('#btnDupStage').onclick = () => {
+  const c = JSON.parse(JSON.stringify(stage())); c.key = uniqueKey(c.key + '_COPY');
+  state.stages.splice(state.cur + 1, 0, c); state.cur++; sel = -1; render();
+};
+$('#btnDelStage').onclick = () => {
+  if (state.stages.length === 1) return alert('마지막 스테이지는 삭제할 수 없습니다.');
+  if (!confirm(stage().key + ' 스테이지를 삭제할까요?')) return;
+  state.stages.splice(state.cur, 1); state.cur = Math.max(0, state.cur - 1); sel = -1; render();
+};
+
+// ---------- import / export ----------
+const dlgImport = $('#dlgImport'), dlgExport = $('#dlgExport');
+$('#btnImport').onclick = () => { $('#importText').value = ''; dlgImport.showModal(); };
+$('#closeImport').onclick = () => dlgImport.close();
+$('#closeExport').onclick = () => dlgExport.close();
+function doImport(text, replace, name) {
+  const st = parseNavFile(text);
+  if (!st.length) return alert('명령을 찾지 못했습니다. "5%|flash" 같은 문자열이 들어있는지 확인하세요.');
+  st.forEach(s => { if (!replace) s.key = uniqueKey(s.key); });
+  if (replace) { state.stages = st; state.cur = 0; if (name) state.fileName = name; }
+  else { state.stages.push(...st); state.cur = state.stages.length - st.length; }
+  sel = -1; render();
+}
+$('#doImportReplace').onclick = () => { if (confirm('현재 편집 중인 내용을 모두 교체할까요?')) { doImport($('#importText').value, true); dlgImport.close(); } };
+$('#doImportAppend').onclick = () => { doImport($('#importText').value, false); dlgImport.close(); };
+$('#btnOpen').onclick = () => $('#fileOpen').click();
+$('#fileOpen').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const text = await f.text(); e.target.value = '';
+  if (confirm(`${f.name} 으로 전체 교체할까요?\n(취소 = 현재 파일에 스테이지로 추가)`)) doImport(text, true, f.name); else doImport(text, false);
+};
+
+$('#btnExport').onclick = () => {
+  $('#exportText').value = serializeNavFile(state.stages);
+  $('#exportHint').innerHTML = `Scripts/Navs/${state.fileName} 로 저장한 뒤 profile.js 에서:<br>
+    <code>const se_navs = require('./Navs/${state.fileName}');</code> → <code>navigation: se_navs.${stage().key},</code>`;
+  dlgExport.showModal();
+};
+$('#doCopy').onclick = async () => {
+  const ta = $('#exportText');
+  try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand('copy'); }
+  $('#doCopy').textContent = '✔ 복사됨'; setTimeout(() => $('#doCopy').textContent = '📋 복사', 1200);
+};
+$('#doDownload').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('#exportText').value], { type: 'text/javascript' }));
+  a.download = state.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// ---------- video ----------
+const vid = $('#vid');
+const vms = () => Math.round(vid.currentTime * 1000);
+function sync() { return stage().sync || (stage().sync = { offset: null, log: null, anchors: [] }); }
+function mapper() { return makeMapper(stage().sync); }
+function seekVideo(ms) { if (!vid.src || !isFinite(ms)) return; vid.currentTime = Math.max(0, ms / 1000); }
+function seekToCmd(c) { const m = mapper(); if (m && vid.src) seekVideo(m.toVideo(c.pct, c.delta)); }
+
+$('#btnVideo').onclick = () => $('#videoOpen').click();
+$('#videoOpen').onchange = e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  if (vid.src) URL.revokeObjectURL(vid.src);
+  vid.src = URL.createObjectURL(f);
+  sync().video = f.name;
+  $('#videoPanel').classList.add('on');
+  render();
+};
+$('#btnLog').onclick = () => $('#logOpen').click();
+$('#logOpen').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  try {
+    const pts = parseRecLog(await f.text());
+    const s = sync(); s.log = pts; s.logName = f.name;
+    if (s.offset == null) s.offset = vid.src ? vms() : 0;
+    render(); updateVideoPos();
+    alert(`로그 ${pts.length}개 지점 (${pts[0][1]}% → ${pts[pts.length - 1][1]}%) 불러옴.\n영상에서 레이스가 시작되는 프레임으로 이동한 뒤 "⏱ 여기가 시작"을 누르세요.`);
+  } catch (err) { alert('녹화 로그를 읽지 못했습니다: ' + err.message); }
+};
+
+$('#vPlay').onclick = () => vid.paused ? vid.play() : vid.pause();
+vid.onplay = () => { $('#vPlay').textContent = '⏸'; tick(); };
+vid.onpause = () => { $('#vPlay').textContent = '▶'; updateVideoPos(); };
+vid.onseeked = vid.onloadedmetadata = () => updateVideoPos();
+$('#vRate').onchange = e => vid.playbackRate = +e.target.value;
+document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { vid.pause(); seekVideo(vms() + +b.dataset.step); });
+$('#vSeek').oninput = e => { if (vid.duration) vid.currentTime = vid.duration * e.target.value / 1000; };
+
+function tick() { updateVideoPos(); if (!vid.paused) requestAnimationFrame(tick); }
+
+let curPos = null;
+function updateVideoPos() {
+  if (!vid.src) return;
+  $('#vTime').textContent = vid.currentTime.toFixed(2) + 's' + (vid.duration ? ' / ' + vid.duration.toFixed(1) + 's' : '');
+  if (vid.duration && document.activeElement !== $('#vSeek')) $('#vSeek').value = Math.round(vid.currentTime / vid.duration * 1000);
+  const m = mapper();
+  curPos = m ? m.toPos(vms()) : null;
+  if (curPos) {
+    $('#posBox').innerHTML = `${curPos.pct}%${curPos.delta ? curPos.delta : ''}<br><small>${m.mode === 'log' ? '녹화 로그 기준' : '기준점 보간'}</small>`;
+    $('#addPct').value = curPos.pct; $('#addDelta').value = curPos.delta;
+  } else {
+    $('#posBox').innerHTML = `–<br><small>${m ? '레이스 시작 전' : '기준점을 맞추세요'}</small>`;
+  }
+  updatePlayhead();
+}
+function updatePlayhead() {
+  document.querySelectorAll('.playhead').forEach(p => {
+    p.style.display = curPos && vid.src ? 'block' : 'none';
+    if (curPos) p.style.left = pctPos(curPos.pct, curPos.delta) + '%';
+  });
+}
+
+function renderSync() {
+  const s = stage().sync, m = mapper();
+  let html = '';
+  if (s && s.video) html += `🎬 ${s.video}${vid.src ? '' : ' <span class="no">(영상을 다시 열어주세요)</span>'}<br>`;
+  if (s && s.log) html += `📈 로그 ${s.logName || ''} · ${s.log.length}개 지점 · 시작 = ${s.offset != null ? (s.offset / 1000).toFixed(2) + 's' : '미지정'}<br>`;
+  else if (s && s.anchors && s.anchors.length) html += `📍 기준점: ${s.anchors.slice().sort((a, b) => a[0] - b[0]).map(a => `${(a[0] / 1000).toFixed(2)}s=${a[1]}%`).join(', ')}<br>`;
+  html += m ? '<span class="ok">✔ 영상 ↔ % 매핑됨</span>'
+            : '<span class="no">매핑 없음: 시작 프레임에서 "⏱ 여기가 시작", 화면에 보이는 %가 나올 때 "📍 여기 = ?%"를 눌러 기준점을 2개 이상 만들거나, 녹화 로그를 불러오세요.</span>';
+  $('#syncBox').innerHTML = html;
+  if (vid.src || (s && s.video)) $('#videoPanel').classList.add('on');
+}
+
+$('#syncStart').onclick = () => {
+  if (!vid.src) return alert('먼저 영상을 여세요.');
+  const s = sync();
+  if (s.log) s.offset = vms();
+  else { s.anchors = s.anchors.filter(a => a[1] !== 0); s.anchors.push([vms(), 0]); }
+  render(); updateVideoPos();
+};
+$('#syncAnchor').onclick = () => {
+  if (!vid.src) return alert('먼저 영상을 여세요.');
+  vid.pause();
+  const v = prompt('지금 화면에 표시된 진행률(%)은?', curPos ? curPos.pct : '');
+  if (v == null || v === '' || isNaN(+v)) return;
+  const pct = clampPct(+v), s = sync();
+  if (s.log) {
+    // shift the log so that this frame = first time pct was seen
+    const q = s.log.find(p => p[1] >= pct);
+    if (q) s.offset = vms() - q[0];
+  } else {
+    s.anchors = s.anchors.filter(a => a[1] !== pct && Math.abs(a[0] - vms()) > 50);
+    s.anchors.push([vms(), pct]);
+  }
+  render(); updateVideoPos();
+};
+$('#syncClear').onclick = () => {
+  if (!confirm('이 스테이지의 영상 기준점/로그를 지울까요?')) return;
+  const s = sync(); s.anchors = []; s.log = null; s.offset = null; s.logName = null;
+  render(); updateVideoPos();
+};
+
+// action pads: tap = add at current video position; drift-type = hold (duration in video time)
+const PADS = [
+  ['drift','드리프트','brake'],['drift-flash','드리프트+F','brake'],['drift-perfect-nitro','드리프트+P','brake'],['360','360','brake'],
+  ['flash','플래시','nitro'],['perfect-nitro','퍼펙트','nitro'],['stop-nitro','끊기','brake'],['360-flash','360+F','brake'],
+  ['left','← 왼쪽','steer'],['right','오른쪽 →','steer'],['choose','경로선택','steer'],['stop-perfect-nitro','끊고P','brake'],
+];
+function posNow() {
+  if (curPos) return curPos;
+  return { pct: clampPct(+$('#addPct').value || 0), delta: Math.max(0, +$('#addDelta').value || 0) };
+}
+let hold = null;
+function holdStart(type, btn) {
+  hold = { type, btn, pos: posNow(), vStart: vms(), tStart: performance.now(), playing: !vid.paused };
+  if (btn) btn.classList.add('holding');
+}
+function holdEnd() {
+  if (!hold) return;
+  const h = hold; hold = null;
+  if (h.btn) h.btn.classList.remove('holding');
+  let dur = h.playing ? vms() - h.vStart : Math.round((performance.now() - h.tStart) * (vid.playbackRate || 1));
+  dur = Math.round(dur / 10) * 10;
+  if (dur < 120) dur = 1500; // 짧게 탭 = 기본값
+  addCmd(h.type, h.pos.pct, h.pos.delta, [String(dur)]);
+}
+function tapAdd(type) { const p = posNow(); addCmd(type, p.pct, p.delta); }
+PADS.forEach(([t, l, lane]) => {
+  const b = document.createElement('button'); b.textContent = l; b.title = t + ' — ' + ACTIONS[t].label;
+  if ((ACTIONS[t].param) === 'dur') {
+    b.classList.add(LANES[lane]);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} holdStart(t, b); });
+    b.addEventListener('pointerup', () => holdEnd());
+    b.addEventListener('pointercancel', () => holdEnd());
+  } else {
+    b.onclick = () => tapAdd(t);
+  }
+  b.oncontextmenu = e => e.preventDefault();
+  $('#pads').append(b);
+});
+
+// ---------- keyboard ----------
+const keyHeld = {};
+addEventListener('keydown', e => {
+  if (e.target.matches('input,select,textarea') || document.querySelector('dialog[open]')) return;
+  const k = e.key.toLowerCase();
+  if (vid.src) {
+    if (k === ' ') { vid.paused ? vid.play() : vid.pause(); e.preventDefault(); return; }
+    if (k === ',' || k === '.') { vid.pause(); seekVideo(vms() + (k === ',' ? -100 : 100)); return; }
+    if (k === 'j' || k === 'l') { seekVideo(vms() + (k === 'j' ? -1000 : 1000)); return; }
+    if (k === 'd') { if (!keyHeld.d) { keyHeld.d = true; holdStart('drift'); } e.preventDefault(); return; }
+    if (k === 'f' && !e.repeat) { tapAdd('flash'); return; }
+    if (k === 'b' && !e.repeat) { tapAdd('360'); return; }
+    if (k === 's' && !e.repeat) { tapAdd('stop-nitro'); return; }
+  }
+  if (sel < 0) return;
+  const c = stage().cmds[sel]; if (!c) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { stage().cmds.splice(sel, 1); sel = -1; render(); e.preventDefault(); }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    c.pct = clampPct(c.pct + (e.key === 'ArrowLeft' ? -1 : 1)); sortStage(); render(); e.preventDefault();
+  }
+});
+addEventListener('keyup', e => {
+  if (e.key.toLowerCase() === 'd' && keyHeld.d) { keyHeld.d = false; holdEnd(); }
+});
+
+render();
+</script>
+</body>
+</html>
